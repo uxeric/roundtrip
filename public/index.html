@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roundtrip</title>
+  <link rel="preload" href="/fonts/overpass-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='none' stroke='%2317223B' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%2317223B' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23B42369'/%3E%3C/svg%3E">
+</head>
+<body>
+  <main class="app">
+    <section class="stage" aria-label="Network map">
+      <header class="masthead">
+        <h1>Roundtrip</h1>
+        <p>Everything you can reach, placed by how long it takes to answer.</p>
+      </header>
+
+      <div class="topright">
+        <div class="scanbar">
+          <span class="scan-status" id="scan-status" aria-live="polite">Connecting…</span>
+          <button type="button" class="btn" id="rescan">Rescan now</button>
+        </div>
+        <p class="crawl-status" id="crawl-status"></p>
+      </div>
+
+      <svg id="map" viewBox="0 0 1000 1000" role="group" aria-label="Map of devices arranged in rings by round-trip time from this computer">
+        <defs id="defs"></defs>
+        <g id="viewport">
+          <g id="contours"></g>
+          <g id="edges"></g>
+          <g id="nodes"></g>
+        </g>
+      </svg>
+
+      <div class="legend" id="legend">
+        <div class="key">
+          <span class="key-item"><svg width="28" height="10" aria-hidden="true"><line x1="0" y1="5" x2="28" y2="5" class="k-direct"/></svg>Direct tailnet path</span>
+          <span class="key-item"><svg width="28" height="10" aria-hidden="true"><line x1="0" y1="5" x2="28" y2="5" class="k-relay"/></svg>Relayed through a Tailscale DERP server</span>
+          <span class="key-item"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" class="k-hollow"/></svg>Present, but didn’t answer ping</span>
+        </div>
+        <fieldset class="filters">
+          <legend class="sr-only">Show on map</legend>
+          <label><input type="checkbox" data-filter="lan" checked> Local devices</label>
+          <label><input type="checkbox" data-filter="tailnet" checked> Tailnet</label>
+          <label><input type="checkbox" data-filter="relays" checked> Relay cities</label>
+          <label><input type="checkbox" data-filter="offline" checked> Offline</label>
+        </fieldset>
+        <p class="bearing" id="bearing"></p>
+      </div>
+
+      <div class="zoom">
+        <button type="button" class="btn icon" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" class="btn icon" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" class="btn" id="zoom-reset">Fit</button>
+      </div>
+    </section>
+
+    <aside class="panel" id="panel" aria-label="Details"></aside>
+  </main>
+
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
