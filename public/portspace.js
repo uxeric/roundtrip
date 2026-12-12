@@ -1,4 +1,5 @@
-import { describePort } from '../ports.js';
+import { describePort } from './ports.js';
+import { COL, col, rgbOf } from './theme.js';
 
 // All 65,535 TCP ports of one device as a 256 × 256 field, one 2 × 2 block per
 // port (port p sits at column p % 256, row p / 256). Ports the crawler hasn't
@@ -63,17 +64,18 @@ export function drawPortspace(canvas, info, sets) {
   const aStep = act ? (activeStep(act) ?? (act.kind === 'sweep' ? done : null)) : null;
   const aCut = aStep != null ? ((act.progress ?? 0) / 100) * sets.stepSize(aStep) : 0;
 
+  const [deep, checked, queued, bg, amb] = ['deep', 'mid', 'soft', 'void', 'ambient'].map(rgbOf);
   for (let p = 0; p < 65536; p++) {
     const s = stepOf[p];
     let r, g, b;
-    if (p === 0) { r = 18; g = 9; b = 4; }
-    else if (s < done) { r = 104; g = 66; b = 20; } // checked, closed: lit amber-brown
-    else if (s === aStep) {
-      if (orderInStep[p] < aCut) { r = 104; g = 66; b = 20; } else { r = 190; g = 150; b = 80; } // queued for this step
-    } else {
-      // Unexplored: dark static, low amplitude so it reads as texture.
-      const v = 16 + (noise[p] >> 5);
-      r = v + 3; g = Math.round(v * 0.55); b = Math.round(v * 0.28);
+    if (p === 0) [r, g, b] = deep;
+    else if (s < done || (s === aStep && orderInStep[p] < aCut)) [r, g, b] = checked; // checked, closed
+    else if (s === aStep) [r, g, b] = queued; // queued for this step
+    else {
+      // Unexplored: faint static between the background and the muted tone,
+      // low amplitude so it reads as texture.
+      const t = (noise[p] >> 5) / 7 * 0.35;
+      r = Math.round(bg[0] + (amb[0] - bg[0]) * t); g = Math.round(bg[1] + (amb[1] - bg[1]) * t); b = Math.round(bg[2] + (amb[2] - bg[2]) * t);
     }
     const x = (p & 255) * 2, y = (p >> 8) * 2;
     for (let dy = 0; dy < 2; dy++) {
@@ -90,17 +92,17 @@ export function drawPortspace(canvas, info, sets) {
     const ice = !!describePort(port).warn;
     const x = (port.port & 255) * 2 + 1, y = (port.port >> 8) * 2 + 1;
     ctx.save();
-    ctx.shadowColor = ice ? 'rgba(143,220,255,0.9)' : 'rgba(255,176,0,0.9)';
+    ctx.shadowColor = ice ? col('ice', 0.9) : col('phosphor', 0.9);
     ctx.shadowBlur = 10;
-    ctx.fillStyle = ice ? '#8FDCFF' : '#FFB000';
+    ctx.fillStyle = ice ? COL.ice : COL.phosphor;
     ctx.fillRect(x - 3, y - 3, 6, 6);
     ctx.restore();
-    ctx.fillStyle = '#FFE7B0';
+    ctx.fillStyle = COL.hot;
     ctx.fillRect(x - 1, y - 1, 2, 2);
   }
   for (const port of info.closedPorts ?? []) {
     const x = (port.port & 255) * 2 + 1, y = (port.port >> 8) * 2 + 1;
-    ctx.strokeStyle = 'rgba(255,176,0,0.5)';
+    ctx.strokeStyle = col('phosphor', 0.5);
     ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
   }
 }

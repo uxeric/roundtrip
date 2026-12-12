@@ -60,7 +60,7 @@ BarWidget {
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
-    function netrun(): void { root.launch("/netrun/") }
+    function netrun(): void { root.launch("/") }
   }
 
   WidgetButton {
@@ -79,7 +79,7 @@ BarWidget {
       return strings.t("tooltip.online").arg(root.sum.devices.up).arg(root.sum.peers.up)
     }
     onPressed: function(mouseButton) {
-      if (mouseButton === Qt.RightButton) root.launch("/netrun/")
+      if (mouseButton === Qt.RightButton) root.launch("/")
       else root.toggle()
     }
   }
@@ -232,6 +232,10 @@ BarWidget {
           }
         }
         Label {
+          visible: !!root.sum && (root.sum.review || 0) > 0
+          text: root.sum ? strings.tn("learn.review", root.sum.review || 0).arg(Commons.I18n.formatNumber(root.sum.review || 0)) : ""
+        }
+        Label {
           visible: !!root.sum && !!root.sum.latest
           color: root.dim
           font.pixelSize: Style.font.bodySmall
@@ -248,24 +252,13 @@ BarWidget {
         id: actions
         width: parent.width
         spacing: Style.space(6)
-        readonly property real cell: (width - spacing * 2) / 3
+        readonly property real cell: (width - spacing) / 2
 
         Button {
           width: actions.cell
           iconText: "\u{F0437}"
           text: strings.t("button.netrun")
           tooltipText: strings.t("tip.netrun")
-          foreground: root.fg
-          bordered: true
-          enabled: root.online
-          opacity: enabled ? 1 : 0.4
-          onClicked: root.launch("/netrun/")
-        }
-        Button {
-          width: actions.cell
-          iconText: "\u{F034D}"
-          text: strings.t("button.map")
-          tooltipText: strings.t("tip.map")
           foreground: root.fg
           bordered: true
           enabled: root.online

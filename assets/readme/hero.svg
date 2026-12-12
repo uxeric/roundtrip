@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="580" viewBox="0 0 1000 580" role="img" aria-label="Roundtrip's scope: devices placed by round-trip time on log rings, packets of light moving along links, a relayed tailnet peer bending through Frankfurt, and the crawler's beam on an exposed NAS.">
+<defs>
+<style>
+text{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace;font-size:13px}
+.ring{fill:none;stroke:#4A3010;stroke-width:1.2;stroke-dasharray:1700;stroke-dashoffset:1700;animation:draw 1.2s cubic-bezier(.2,.7,.2,1) forwards}
+.r2{animation-delay:.12s}.r3{animation-delay:.24s}.r4{animation-delay:.36s}.r5{animation-delay:.48s}
+.fade{opacity:0;animation:in .5s ease-out forwards}
+.ping{fill:none;stroke:#FFB000;stroke-width:1.5;opacity:0;transform-box:fill-box;transform-origin:center;animation:ping 1.1s ease-out forwards}
+.beam{opacity:0;animation:in .4s ease-out 3.6s forwards,flicker 3s ease-in-out 4s infinite}
+.prog{fill:none;stroke:#FFE7B0;stroke-width:2;stroke-linecap:round;stroke-dasharray:69 69;stroke-dashoffset:69;animation:prog 4.5s linear 3.8s infinite}
+.pkt{opacity:0;animation:in .3s 3.4s forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes in{to{opacity:1}}
+@keyframes ping{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(2.6)}}
+@keyframes prog{to{stroke-dashoffset:0}}
+@keyframes flicker{50%{opacity:.6}}
+@media (prefers-reduced-motion:reduce){
+ .ring,.fade,.beam,.pkt{animation:none;opacity:1;stroke-dashoffset:0}
+ .ping,.pkt{display:none}
+ .prog{animation:none;stroke-dashoffset:24}
+}
+</style>
+<radialGradient id="tube" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#1A0E08"/><stop offset="1" stop-color="#120904"/></radialGradient>
+<radialGradient id="dot"><stop offset="0" stop-color="#FFE7B0"/><stop offset=".4" stop-color="#FFB000"/><stop offset="1" stop-color="#FFB000" stop-opacity="0"/></radialGradient>
+<radialGradient id="dotc"><stop offset="0" stop-color="#ffffff"/><stop offset=".4" stop-color="#8FDCFF"/><stop offset="1" stop-color="#8FDCFF" stop-opacity="0"/></radialGradient>
+<filter id="bloom" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="frost" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>
+<pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" opacity=".22"/></pattern>
+</defs>
+<rect width="1000" height="580" rx="14" fill="url(#tube)"/>
+<g class="fade" style="animation-delay:.6s" stroke="#4A3010" stroke-width="1.2"><line x1="500" y1="18" x2="500" y2="8"/><line x1="547.6" y1="22.2" x2="548.4" y2="17.2"/><line x1="593.7" y1="34.5" x2="595.4" y2="29.8"/><line x1="637" y1="54.7" x2="639.5" y2="50.4"/><line x1="676.1" y1="82.1" x2="679.3" y2="78.3"/><line x1="709.9" y1="115.9" x2="713.7" y2="112.7"/><line x1="737.3" y1="155" x2="741.6" y2="152.5"/><line x1="757.5" y1="198.3" x2="762.2" y2="196.6"/><line x1="769.8" y1="244.4" x2="774.8" y2="243.6"/><line x1="774" y1="292" x2="784" y2="292"/><line x1="769.8" y1="339.6" x2="774.8" y2="340.4"/><line x1="757.5" y1="385.7" x2="762.2" y2="387.4"/><line x1="737.3" y1="429" x2="741.6" y2="431.5"/><line x1="709.9" y1="468.1" x2="713.7" y2="471.3"/><line x1="676.1" y1="501.9" x2="679.3" y2="505.7"/><line x1="637" y1="529.3" x2="639.5" y2="533.6"/><line x1="593.7" y1="549.5" x2="595.4" y2="554.2"/><line x1="547.6" y1="561.8" x2="548.4" y2="566.8"/><line x1="500" y1="566" x2="500" y2="576"/><line x1="452.4" y1="561.8" x2="451.6" y2="566.8"/><line x1="406.3" y1="549.5" x2="404.6" y2="554.2"/><line x1="363" y1="529.3" x2="360.5" y2="533.6"/><line x1="323.9" y1="501.9" x2="320.7" y2="505.7"/><line x1="290.1" y1="468.1" x2="286.3" y2="471.3"/><line x1="262.7" y1="429" x2="258.4" y2="431.5"/><line x1="242.5" y1="385.7" x2="237.8" y2="387.4"/><line x1="230.2" y1="339.6" x2="225.2" y2="340.4"/><line x1="226" y1="292" x2="216" y2="292"/><line x1="230.2" y1="244.4" x2="225.2" y2="243.6"/><line x1="242.5" y1="198.3" x2="237.8" y2="196.6"/><line x1="262.7" y1="155" x2="258.4" y2="152.5"/><line x1="290.1" y1="115.9" x2="286.3" y2="112.7"/><line x1="323.9" y1="82.1" x2="320.7" y2="78.3"/><line x1="363" y1="54.7" x2="360.5" y2="50.4"/><line x1="406.3" y1="34.5" x2="404.6" y2="29.8"/><line x1="452.4" y1="22.2" x2="451.6" y2="17.2"/></g>
+<text class="fade" style="animation-delay:.7s" x="500" y="0" fill="#BE9650" text-anchor="middle" font-weight="700">N</text>
+<circle class="ring r1" cx="500" cy="292" r="60" transform="rotate(-90 500 292)"/>
+<text class="fade" style="animation-delay:1.1s" x="464.8" y="239.8" fill="#A06B1A" text-anchor="end" font-size="11">0.1 ms</text>
+<circle class="ring r2" cx="500" cy="292" r="120" transform="rotate(-90 500 292)"/>
+<text class="fade" style="animation-delay:1.1s" x="431.2" y="190" fill="#A06B1A" text-anchor="end" font-size="11">1 ms</text>
+<circle class="ring r3" cx="500" cy="292" r="180" transform="rotate(-90 500 292)"/>
+<text class="fade" style="animation-delay:1.1s" x="397.7" y="140.3" fill="#A06B1A" text-anchor="end" font-size="11">10 ms</text>
+<circle class="ring r4" cx="500" cy="292" r="240" transform="rotate(-90 500 292)"/>
+<text class="fade" style="animation-delay:1.1s" x="364.1" y="90.5" fill="#A06B1A" text-anchor="end" font-size="11">100 ms</text>
+<circle class="ring r5" cx="500" cy="292" r="266" style="stroke-dasharray:2 7;stroke-dashoffset:0;opacity:0;animation:in .8s ease-out .9s forwards"/>
+<g><line class="fade" style="animation-delay:1.30" x1="500" y1="292" x2="482.3" y2="330" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:1.46" x1="500" y1="292" x2="451" y2="305.1" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:1.62" x1="500" y1="292" x2="570.1" y2="404.2" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:1.78" x1="500" y1="292" x2="445" y2="155.9" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:1.94" x1="500" y1="292" x2="387.1" y2="393.6" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:2.10" x1="500" y1="292" x2="605.3" y2="175" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:2.26" x1="500" y1="292" x2="662.8" y2="314.9" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:2.42" x1="500" y1="292" x2="335.7" y2="225.6" stroke="#4A3010" stroke-width="1.3"/><line class="fade" style="animation-delay:2.90" x1="500" y1="292" x2="442.3" y2="493.4" stroke="#4A3010" stroke-width="1.3"/><path class="fade" style="animation-delay:3.22" d="M500 292 L710 180.3 L740.9 222.9" fill="none" stroke="#8FDCFF" stroke-width="1.2" stroke-dasharray="5 5" opacity=".75"/></g>
+<g class="beam"><line x1="500" y1="292" x2="605.3" y2="175" stroke="#FFE7B0" stroke-width="2" filter="url(#bloom)" opacity=".85"/></g>
+<circle class="prog" cx="605.3" cy="175" r="11" transform="rotate(-90 605.3 175)"/>
+<g class="fade" style="animation-delay:1.30"><rect x="479.3" y="327" width="6" height="6" fill="#BE9650"/><text x="468.3" y="334" fill="#A06B1A" text-anchor="end" font-size="11">postgres</text></g>
+<g class="fade" style="animation-delay:1.46"><rect x="448" y="302.1" width="6" height="6" fill="#BE9650"/><text x="437" y="309.1" fill="#A06B1A" text-anchor="end" font-size="11">vite</text></g>
+<g class="fade" style="animation-delay:1.62"><circle cx="570.1" cy="404.2" r="4.5" fill="#FFB000" filter="url(#bloom)"/><text x="584.1" y="408.2" fill="#BE9650" text-anchor="start">router</text></g>
+<circle class="ping" style="animation-delay:1.62s" cx="570.1" cy="404.2" r="9"/>
+<g class="fade" style="animation-delay:1.78"><circle cx="445" cy="155.9" r="4.5" fill="#FFB000" filter="url(#bloom)"/><text x="431" y="159.9" fill="#BE9650" text-anchor="end">tv</text></g>
+<circle class="ping" style="animation-delay:1.78s" cx="445" cy="155.9" r="9"/>
+<g class="fade" style="animation-delay:1.94"><circle cx="387.1" cy="393.6" r="4.5" fill="#FFB000" filter="url(#bloom)"/><text x="373.1" y="397.6" fill="#BE9650" text-anchor="end">hue bridge</text></g>
+<circle class="ping" style="animation-delay:1.94s" cx="387.1" cy="393.6" r="9"/>
+<g class="fade" style="animation-delay:2.10"><circle cx="605.3" cy="175" r="12" fill="#FF5B2E" opacity=".45" filter="url(#frost)"/><circle cx="605.3" cy="175" r="8.5" fill="none" stroke="#FF5B2E" stroke-width="1.8"/><circle cx="605.3" cy="175" r="4.5" fill="#FF5B2E" filter="url(#bloom)"/><text x="623.3" y="179" fill="#FF5B2E" text-anchor="start">nas</text></g>
+<circle class="ping" style="animation-delay:2.10s" cx="605.3" cy="175" r="9"/>
+<g class="fade" style="animation-delay:2.26"><circle cx="662.8" cy="314.9" r="9" fill="none" stroke="#FFB000" stroke-width="1.4"/><circle cx="662.8" cy="314.9" r="4.5" fill="#FFB000" filter="url(#bloom)"/><text x="676.8" y="318.9" fill="#BE9650" text-anchor="start">laptop</text></g>
+<circle class="ping" style="animation-delay:2.26s" cx="662.8" cy="314.9" r="9"/>
+<g class="fade" style="animation-delay:2.42"><circle cx="335.7" cy="225.6" r="4.5" fill="#FFB000" filter="url(#bloom)"/><text x="321.7" y="229.6" fill="#BE9650" text-anchor="end">phone</text></g>
+<circle class="ping" style="animation-delay:2.42s" cx="335.7" cy="225.6" r="9"/>
+<g class="fade" style="animation-delay:2.58"><rect x="308.1" y="313.3" width="10" height="10" transform="rotate(45 313.1 318.3)" fill="none" stroke="#8FDCFF" stroke-width="1.5"/><text x="299.1" y="322.3" fill="#8FDCFF" opacity=".85" text-anchor="end">Toronto</text></g>
+<circle class="ping" style="animation-delay:2.58s" cx="313.1" cy="318.3" r="9"/>
+<g class="fade" style="animation-delay:2.74"><rect x="509" y="487.1" width="10" height="10" transform="rotate(45 514 492.1)" fill="none" stroke="#8FDCFF" stroke-width="1.5"/><text x="528" y="496.1" fill="#8FDCFF" opacity=".85" text-anchor="start">New York</text></g>
+<circle class="ping" style="animation-delay:2.74s" cx="514" cy="492.1" r="9"/>
+<g class="fade" style="animation-delay:2.90"><circle cx="442.3" cy="493.4" r="9" fill="none" stroke="#FFB000" stroke-width="1.4"/><circle cx="442.3" cy="493.4" r="4.5" fill="#FFB000" filter="url(#bloom)"/><text x="428.3" y="497.4" fill="#BE9650" text-anchor="end">work-pc</text></g>
+<circle class="ping" style="animation-delay:2.90s" cx="442.3" cy="493.4" r="9"/>
+<g class="fade" style="animation-delay:3.06"><rect x="705" y="175.3" width="10" height="10" transform="rotate(45 710 180.3)" fill="none" stroke="#8FDCFF" stroke-width="1.5"/><text x="724" y="184.3" fill="#8FDCFF" opacity=".85" text-anchor="start">Frankfurt</text></g>
+<circle class="ping" style="animation-delay:3.06s" cx="710" cy="180.3" r="9"/>
+<g class="fade" style="animation-delay:3.22"><circle cx="740.9" cy="222.9" r="9" fill="none" stroke="#8FDCFF" stroke-width="1.4" stroke-dasharray="3 3"/><circle cx="740.9" cy="222.9" r="4.5" fill="#FFB000" filter="url(#bloom)"/><text x="754.9" y="226.9" fill="#BE9650" text-anchor="start">pi</text></g>
+<circle class="ping" style="animation-delay:3.22s" cx="740.9" cy="222.9" r="9"/>
+<g class="fade" style="animation-delay:3.2s"><circle cx="720.5" cy="440.7" r="4" fill="none" stroke="#A06B1A" stroke-width="1.3" stroke-dasharray="2 2"/><text x="732.5" y="444.7" fill="#A06B1A" text-anchor="start">old-mac</text></g>
+<g filter="url(#bloom)"><circle cx="500" cy="292" r="7" fill="#FFE7B0"/><circle cx="500" cy="292" r="12" fill="none" stroke="#FFB000" stroke-width="1.5"/></g>
+<text x="500" y="322" fill="#FFE7B0" text-anchor="middle">you</text>
+<g class="pkt" filter="url(#bloom)"><circle r="5" fill="url(#dot)"><animateMotion dur="1.6s" begin="3.40s" repeatCount="indefinite" path="M500 292 L570.1 404.2"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="1.6s" begin="4.20s" repeatCount="indefinite" path="M570.1 404.2 L500 292"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="1.6s" begin="3.90s" repeatCount="indefinite" path="M500 292 L570.1 404.2"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="1.4s" begin="3.60s" repeatCount="indefinite" path="M500 292 L605.3 175"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="1.4s" begin="4.30s" repeatCount="indefinite" path="M605.3 175 L500 292"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="1.5s" begin="3.70s" repeatCount="indefinite" path="M662.8 314.9 L500 292"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="2s" begin="4.50s" repeatCount="indefinite" path="M500 292 L335.7 225.6"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="2.4s" begin="4.00s" repeatCount="indefinite" path="M500 292 L442.3 493.4"/></circle><circle r="5" fill="url(#dot)"><animateMotion dur="2.4s" begin="5.20s" repeatCount="indefinite" path="M442.3 493.4 L500 292"/></circle><circle r="5" fill="url(#dotc)"><animateMotion dur="3.4s" begin="3.40s" repeatCount="indefinite" path="M500 292 L710 180.3 L740.9 222.9"/></circle><circle r="5" fill="url(#dotc)"><animateMotion dur="3.4s" begin="5.10s" repeatCount="indefinite" path="M740.9 222.9 L710 180.3 L500 292"/></circle></g>
+<g class="fade" style="animation-delay:4s">
+<text x="28" y="530" fill="#A06B1A">distance from you is round-trip time</text>
+<text x="28" y="550" fill="#A06B1A">moving light is measured traffic</text>
+<text x="972" y="530" fill="#FF5B2E" text-anchor="end">nas  23/tcp  telnet, risky</text>
+<text x="972" y="550" fill="#8FDCFF" text-anchor="end">pi  relayed via Frankfurt, 150 ms</text>
+</g>
+<text x="28" y="38" fill="#BE9650" font-size="15" font-weight="700">roundtrip</text>
+<text x="28" y="58" fill="#A06B1A" font-size="11">127.0.0.1:29417</text>
+<rect width="1000" height="580" rx="14" fill="url(#scan)" pointer-events="none"/>
+<rect x=".5" y=".5" width="999" height="579" rx="14" fill="none" stroke="#4A3010"/>
+</svg>

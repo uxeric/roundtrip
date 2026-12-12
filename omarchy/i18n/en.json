@@ -21,12 +21,11 @@
   "crawler.exploring": "Exploring ports on %1, %2% done",
   "crawler.paused": "Port exploring is paused",
   "crawler.idle": "Port exploring is idle",
+  "learn.review": { "one": "%1 review due in Learn", "other": "%1 reviews due in Learn" },
   "button.netrun": "Netrun",
-  "button.map": "Map",
   "button.rescan": "Rescan",
   "button.start": "Start server",
-  "tip.netrun": "Open the Netrun view",
-  "tip.map": "Open the calm map",
+  "tip.netrun": "Open the map",
   "tip.rescan": "Sweep the LAN and refresh the tailnet now",
   "tip.start": "Restart the eric-roundtrip user service"
 }

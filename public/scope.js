@@ -1,7 +1,8 @@
-import { layout, naturalSide, radius } from '../map.js';
-import { describePort } from '../ports.js';
+import { layout, naturalSide, radius } from './layout.js';
+import { describePort } from './ports.js';
+import { COL, col, light } from './theme.js';
 
-// The scope: the same round-trip map as the calm view (distance from the
+// The scope: the round-trip map (distance from the
 // centre is latency, relay cities sit on their real bearing), drawn as an
 // amber phosphor display.
 //
@@ -18,12 +19,10 @@ export const CODES = {
   console: 'GME', apple: 'APL', unknown: '???', containers: 'VRT', container: 'CTR', vpn: 'VPN',
 };
 
-const COL = {
-  void: '#1A0E08', ambient: '#4A3010', dim: '#A06B1A', phosphor: '#FFB000', hot: '#FFE7B0',
-  ice: '#8FDCFF', trace: '#FF5B2E',
-};
 const MONO = '"Departure Mono", ui-monospace, monospace';
 const C = 500;
+// The turn is remembered across visits.
+const ROT_KEY = 'roundtrip-rotation';
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 
 const ease = (t) => 1 - (1 - t) ** 3;
@@ -36,8 +35,10 @@ export function nodeExposure(n) {
 }
 
 export class Scope {
-  constructor(canvas, { onSelect, onHover }) {
+  constructor(canvas, { onSelect, onHover, onRotate }) {
     this.canvas = canvas;
+    this.onRotate = onRotate;
+    this.rot = ((Number(localStorage.getItem(ROT_KEY)) || 0) * Math.PI) / 180;
     this.ctx = canvas.getContext('2d');
     this.onSelect = onSelect;
     this.onHover = onHover;
@@ -100,7 +101,28 @@ export class Scope {
     this.dirty = true;
   }
 
-  toScreen(p) { return { x: p.x * this.view.s + this.view.x, y: p.y * this.view.s + this.view.y }; }
+  // Rotation turns the whole map around you. Positions stay in layout space
+  // and are turned on their way to the screen, so text stays upright.
+  rotated(p) {
+    if (!this.rot) return p;
+    const c = Math.cos(this.rot), s = Math.sin(this.rot), dx = p.x - C, dy = p.y - C;
+    return { x: C + dx * c - dy * s, y: C + dx * s + dy * c };
+  }
+
+  setRotation(rad) {
+    const deg = ((((rad * 180) / Math.PI) % 360) + 540) % 360 - 180;
+    this.rot = (deg * Math.PI) / 180;
+    if (Math.abs(deg) < 0.05) { this.rot = 0; localStorage.removeItem(ROT_KEY); }
+    else localStorage.setItem(ROT_KEY, deg.toFixed(1));
+    this.dirty = true;
+    this.kick();
+    this.onRotate?.(this.rot);
+  }
+
+  toScreen(p) {
+    const r = this.rotated(p);
+    return { x: r.x * this.view.s + this.view.x, y: r.y * this.view.s + this.view.y };
+  }
 
   // -------------------------------------------------------------- data --
 
@@ -193,6 +215,7 @@ export class Scope {
     ctx.save();
     ctx.translate(this.view.x, this.view.y);
     ctx.scale(s, s);
+    if (this.rot) { ctx.translate(C, C); ctx.rotate(this.rot); ctx.translate(-C, -C); }
     this.drawRings(ctx, s);
     this.drawEdges(ctx, s);
     ctx.restore();
@@ -213,11 +236,11 @@ export class Scope {
       ctx.arc(C, C, radius(ms), 0, Math.PI * 2);
       ctx.stroke();
     };
-    for (const m of [0.03, 0.3, 3, 30, 300]) ring(m, 'rgba(74,48,16,0.45)', [1, 5]);
-    for (const m of [0.1, 1, 10, 100]) ring(m, 'rgba(160,107,26,0.45)');
+    for (const m of [0.03, 0.3, 3, 30, 300]) ring(m, col('ambient', 0.45), [1, 5]);
+    for (const m of [0.1, 1, 10, 100]) ring(m, col('dim', 0.45));
     ctx.beginPath();
     ctx.setLineDash([2 / s, 6 / s]);
-    ctx.strokeStyle = 'rgba(160,107,26,0.5)';
+    ctx.strokeStyle = col('dim', 0.5);
     ctx.arc(C, C, 420, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -226,31 +249,38 @@ export class Scope {
       const len = a % 90 === 0 ? 16 : a % 30 === 0 ? 9 : 4;
       const r0 = 428, rad = (a * Math.PI) / 180;
       ctx.beginPath();
-      ctx.strokeStyle = a % 90 === 0 ? COL.dim : 'rgba(160,107,26,0.5)';
+      ctx.strokeStyle = a % 90 === 0 ? COL.dim : col('dim', 0.5);
       ctx.lineWidth = lw;
       ctx.moveTo(C + r0 * Math.sin(rad), C - r0 * Math.cos(rad));
       ctx.lineTo(C + (r0 + len) * Math.sin(rad), C - (r0 + len) * Math.cos(rad));
       ctx.stroke();
     }
+    // Text stays upright: undo the turn, then put N wherever north went.
+    ctx.save();
+    if (this.rot) { ctx.translate(C, C); ctx.rotate(-this.rot); ctx.translate(-C, -C); }
     ctx.font = `${11 / s}px ${MONO}`;
     ctx.fillStyle = COL.dim;
     ctx.textAlign = 'center';
-    ctx.fillText('N', C, C - 452);
+    ctx.textBaseline = 'middle';
+    const north = this.rotated({ x: C, y: C - 456 });
+    ctx.fillText('N', north.x, north.y);
+    ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     const at = (152 * Math.PI) / 180;
     for (const [m, t] of [[0.1, '0.1 ms'], [1, '1 ms'], [10, '10 ms'], [100, '100 ms']]) {
       const r = radius(m);
-      ctx.fillStyle = 'rgba(160,107,26,0.8)';
+      ctx.fillStyle = col('dim', 0.8);
       ctx.fillText(t, C + r * Math.sin(at) + 5 / s, C - r * Math.cos(at));
     }
     ctx.fillText('no answer', C + 420 * Math.sin(at) + 5 / s, C - 420 * Math.cos(at));
+    ctx.restore();
   }
 
   edgeStyle(e) {
-    if (e.cls === 'direct') return { color: 'rgba(255,176,0,0.55)', width: 1.4, dash: null };
-    if (e.cls === 'relay') return { color: 'rgba(255,91,46,0.75)', width: 1.4, dash: [6, 4] };
-    if (e.cls === 'virt') return { color: 'rgba(160,107,26,0.5)', width: 1, dash: [2, 3] };
-    return { color: 'rgba(160,107,26,0.28)', width: 1, dash: null };
+    if (e.cls === 'direct') return { color: col('phosphor', 0.55), width: 1.4, dash: null };
+    if (e.cls === 'relay') return { color: col('trace', 0.75), width: 1.4, dash: [6, 4] };
+    if (e.cls === 'virt') return { color: col('dim', 0.5), width: 1, dash: [2, 3] };
+    return { color: col('dim', 0.28), width: 1, dash: null };
   }
 
   focusSet() {
@@ -282,7 +312,7 @@ export class Scope {
       const total = rate ? rate.up + rate.down : 0;
       if (total >= MIN_RATE && e.cls) {
         ctx.setLineDash([]);
-        ctx.strokeStyle = e.cls === 'relay' ? 'rgba(255,91,46,0.22)' : 'rgba(255,176,0,0.2)';
+        ctx.strokeStyle = e.cls === 'relay' ? col('trace', 0.22) : col('phosphor', 0.2);
         ctx.lineWidth = (2 + 2.2 * Math.log10(total / MIN_RATE)) / s;
         ctx.stroke();
       }
@@ -315,7 +345,7 @@ export class Scope {
         ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y);
         ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x, p.y + 4);
         ctx.stroke();
-        this.label(ctx, n, p, { color: used ? COL.trace : pref ? COL.phosphor : 'rgba(160,107,26,0.85)', alpha: dim ? 0.25 : 1 });
+        this.label(ctx, n, p, { color: used ? COL.trace : pref ? COL.phosphor : col('dim', 0.85), alpha: dim ? 0.25 : 1 });
         continue;
       }
 
@@ -326,7 +356,7 @@ export class Scope {
       if (n.exposure.risky.length) {
         ctx.strokeStyle = COL.ice;
         ctx.lineWidth = 1.5;
-        ctx.shadowColor = 'rgba(143,220,255,0.8)';
+        ctx.shadowColor = col('ice', 0.8);
         ctx.shadowBlur = 10;
         ctx.beginPath(); ctx.arc(p.x, p.y, r + 9, 0, Math.PI * 2); ctx.stroke();
         ctx.shadowBlur = 0;
@@ -351,7 +381,7 @@ export class Scope {
       // The node itself.
       if (n.kind === 'self') {
         ctx.fillStyle = COL.hot;
-        ctx.shadowColor = 'rgba(255,176,0,0.9)';
+        ctx.shadowColor = col('phosphor', 0.9);
         ctx.shadowBlur = 16;
         ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
         ctx.shadowBlur = 0;
@@ -381,7 +411,24 @@ export class Scope {
         }
       }
 
-      // Objective targets get a lock: four chevrons.
+      // Layers unlocked by finished quests.
+      const ov = this.state.overlays;
+      if (ov?.has('macflags') && n.data?.device?.randomMac && !off) {
+        const dx = p.x + r + 6, dy = p.y - r - 6;
+        ctx.strokeStyle = COL.soft;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(dx, dy - 4); ctx.lineTo(dx + 4, dy); ctx.lineTo(dx, dy + 4); ctx.lineTo(dx - 4, dy); ctx.closePath(); ctx.stroke();
+      }
+      if (ov?.has('nat') && n.kind === 'self' && this.snap?.netcheck) {
+        const nc = this.snap.netcheck;
+        ctx.font = '11px "Departure Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = COL.soft;
+        ctx.fillText(`${nc.mappingVariesByDestIP ? 'hard' : 'easy'} NAT${nc.upnp || nc.pmp || nc.pcp ? ', port mapping' : ''}`, p.x, p.y - r - 16);
+        ctx.textAlign = 'start';
+      }
+
+      // Quest targets get a lock: four chevrons.
       if (targets.has(n.id)) {
         ctx.strokeStyle = this.state.targetColor ?? COL.hot;
         ctx.lineWidth = 1.5;
@@ -474,7 +521,7 @@ export class Scope {
     const ALT = { right: ['right', 'left', 'below', 'above'], left: ['left', 'right', 'below', 'above'], below: ['below', 'above', 'right', 'left'], above: ['above', 'below', 'right', 'left'] };
     for (const n of order) {
       const p = this.toScreen(this.pos.get(n.id) ?? n);
-      const natural = naturalSide(n);
+      const natural = naturalSide({ labelPos: n.labelPos, ...this.rotated(this.pos.get(n.id) ?? n) });
       let g = null;
       search: for (const push of [0, 14, 30]) {
         for (const side of ALT[natural] ?? ALT.right) {
@@ -503,7 +550,7 @@ export class Scope {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     // A dark plate keeps text readable over links and rings.
-    ctx.fillStyle = 'rgba(26,14,8,0.8)';
+    ctx.fillStyle = col('void', 0.8);
     ctx.fillRect(g.x - 2, g.top, g.w + 4, g.h);
     ctx.font = `${g.size}px ${MONO}`;
     const nx = g.side === 'left' ? g.x + g.w - g.wName : g.side === 'right' ? g.x : g.x + (g.w - g.wName) / 2;
@@ -512,7 +559,7 @@ export class Scope {
     ctx.fillText(n.label, nx + g.wCode, base);
     if (n.sub) {
       ctx.font = `10.5px ${MONO}`;
-      ctx.fillStyle = n.halo === 'relay' ? 'rgba(255,91,46,0.9)' : COL.dim;
+      ctx.fillStyle = n.halo === 'relay' ? col('trace', 0.9) : COL.dim;
       const sx = g.side === 'left' ? g.x + g.w - g.wSub : g.side === 'right' ? g.x + g.wCode : g.x + (g.w - g.wSub) / 2;
       ctx.fillText(n.sub, sx, base + 13);
     }
@@ -545,7 +592,7 @@ export class Scope {
     for (const n of this.nodes) {
       if (n.kind === 'derp' || n.classes?.includes('offline')) continue;
       const p = this.toScreen(this.pos.get(n.id) ?? n);
-      ctx.fillStyle = n.exposure.risky.length ? 'rgba(143,220,255,0.55)' : 'rgba(255,176,0,0.5)';
+      ctx.fillStyle = n.exposure.risky.length ? col('ice', 0.55) : col('phosphor', 0.5);
       ctx.beginPath(); ctx.arc(p.x, p.y, n.kind === 'self' ? 5 : 3, 0, Math.PI * 2); ctx.fill();
     }
 
@@ -605,7 +652,7 @@ export class Scope {
       if (pts.length < 2) continue;
       const k = (now - pk.t0) / pk.dur;
       const p = pointAlong(pts, pk.out ? k : 1 - k);
-      ctx.fillStyle = pk.relay ? 'rgba(255,91,46,0.95)' : pk.out ? 'rgba(255,231,176,0.95)' : 'rgba(255,176,0,0.95)';
+      ctx.fillStyle = pk.relay ? col('trace', 0.95) : pk.out ? col('hot', 0.95) : col('phosphor', 0.95);
       ctx.beginPath(); ctx.arc(p.x, p.y, pk.size, 0, Math.PI * 2); ctx.fill();
     }
   }
@@ -625,8 +672,8 @@ export class Scope {
     const a = this.toScreen({ x: C, y: C });
     const b = this.toScreen(this.pos.get(id));
     const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-    g.addColorStop(0, 'rgba(255,231,176,0.0)');
-    g.addColorStop(1, 'rgba(255,231,176,0.06)');
+    g.addColorStop(0, col('hot', 0.0));
+    g.addColorStop(1, col('hot', 0.06));
     const ang = Math.atan2(b.y - a.y, b.x - a.x);
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     const half = Math.max(4, len * 0.03);
@@ -639,7 +686,7 @@ export class Scope {
     ctx.fill();
     const t = ((now / 1100) % 1);
     const p = { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
-    ctx.fillStyle = 'rgba(255,231,176,0.5)';
+    ctx.fillStyle = col('hot', 0.5);
     ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2); ctx.fill();
   }
 
@@ -658,8 +705,10 @@ export class Scope {
     b.filter = 'none';
 
     ctx.drawImage(this.staticCv, 0, 0);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.9;
+    // Light adds up to white on a light theme, so there the glow is laid on
+    // normally and the bloom is fainter.
+    ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
+    ctx.globalAlpha = light ? 0.35 : 0.9;
     ctx.drawImage(this.bloomCv, 0, 0, this.canvas.width, this.canvas.height);
     ctx.globalAlpha = 1;
     ctx.drawImage(this.phCv, 0, 0);
@@ -677,7 +726,7 @@ export class Scope {
       ctx.globalAlpha = k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25;
       ctx.font = `15px ${MONO}`;
       ctx.fillStyle = f.color;
-      ctx.shadowColor = 'rgba(255,176,0,0.8)';
+      ctx.shadowColor = col('phosphor', 0.8);
       ctx.shadowBlur = 12;
       ctx.textAlign = 'center';
       ctx.fillText(f.text, p.x, p.y - 22 - ease(k) * 46);
@@ -709,22 +758,37 @@ export class Scope {
     let drag = null, suppress = false;
     const local = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     cv.addEventListener('wheel', (e) => { e.preventDefault(); const p = local(e); this.zoom(Math.exp(-e.deltaY * 0.0015), p.x, p.y); this.kick(); }, { passive: false });
-    cv.addEventListener('pointerdown', (e) => { if (e.button === 0) drag = { ...local(e), view: { ...this.view }, moved: false, id: e.pointerId }; });
+    // Drag on empty space turns the map around you. Middle-drag, right-drag or
+    // shift-drag pans, from anywhere. A left press on a node is a click.
+    cv.addEventListener('pointerdown', (e) => {
+      const p = local(e);
+      if (e.button === 1) e.preventDefault(); // no autoscroll
+      const pan = e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey);
+      if (!pan && (e.button !== 0 || this.hit(p.x, p.y))) return;
+      const c = this.toScreen({ x: C, y: C });
+      drag = { ...p, mode: pan ? 'pan' : 'rotate', view: { ...this.view }, rot: this.rot, c, a0: Math.atan2(p.y - c.y, p.x - c.x), moved: false, id: e.pointerId, button: e.button };
+    });
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('pointermove', (e) => {
       const p = local(e);
       if (drag) {
         const dx = p.x - drag.x, dy = p.y - drag.y;
-        if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; cv.setPointerCapture(drag.id); cv.classList.add('panning'); }
+        if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; try { cv.setPointerCapture(drag.id); } catch {} cv.classList.add(drag.mode === 'pan' ? 'panning' : 'turning'); }
         if (drag.moved) {
-          this.view = { ...drag.view, x: drag.view.x + dx, y: drag.view.y + dy };
-          this.fitted = false; this.dirty = true; this.kick();
+          if (drag.mode === 'pan') {
+            this.view = { ...drag.view, x: drag.view.x + dx, y: drag.view.y + dy };
+            this.fitted = false; this.dirty = true; this.kick();
+          } else if (Math.hypot(p.x - drag.c.x, p.y - drag.c.y) > 12) {
+            this.setRotation(drag.rot + Math.atan2(p.y - drag.c.y, p.x - drag.c.x) - drag.a0);
+          }
           return;
         }
       }
       const n = this.hit(p.x, p.y);
       this.setHover(n?.id ?? null, e);
     });
-    const end = () => { if (drag?.moved) suppress = true; drag = null; cv.classList.remove('panning'); };
+    // Only a left drag is followed by a click event to swallow.
+    const end = () => { if (drag?.moved && drag.button === 0) suppress = true; drag = null; cv.classList.remove('panning', 'turning'); };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('pointerleave', () => this.setHover(null));

@@ -11,6 +11,8 @@ import { Scanner } from './lib/scanner.js';
 import { Traffic } from './lib/traffic.js';
 import { COMMON, TOP1000, CHUNK } from './lib/portsets.js';
 import { describePort } from './public/ports.js';
+import { Theme, themeCss } from './lib/theme.js';
+import { Learn } from './lib/learn/index.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(ROOT, 'public');
@@ -31,6 +33,15 @@ const TYPES = {
 };
 
 const clients = new Set();
+
+// Follow the Omarchy theme: check every few seconds, push changes live.
+const theme = new Theme();
+await theme.refresh();
+setInterval(async () => {
+  if (!(await theme.refresh())) return;
+  const msg = `event: theme\ndata: ${JSON.stringify({ css: themeCss(theme.current), mode: theme.current.mode })}\n\n`;
+  for (const res of clients) res.write(msg);
+}, 3000);
 scanner.on('change', (snap) => {
   const msg = `event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`;
   for (const res of clients) res.write(msg);
@@ -38,6 +49,7 @@ scanner.on('change', (snap) => {
 
 // Live traffic, sampled every 2 s while anyone is watching.
 const traffic = new Traffic(scanner);
+const learn = new Learn(store, scanner, traffic);
 let sampling = false;
 setInterval(async () => {
   if (!clients.size || sampling) { if (!clients.size) traffic.prev = null; return; }
@@ -86,8 +98,7 @@ function summary() {
       ? { paused: !!s.crawler.paused, who: s.crawler.current.label, progress: s.crawler.current.progress ?? null }
       : { paused: !!s.crawler?.paused, who: null, progress: null },
     latest: latest ? { text: latest.text, at: latest.at } : null,
-    rank: s.progress?.rank ?? null,
-    level: s.progress?.level ?? null,
+    review: learn.reviewStatus().due,
   };
 }
 
@@ -112,6 +123,12 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/summary') return json(res, 200, summary());
     // The order the crawler explores ports in, so a client can draw coverage.
     if (url.pathname === '/api/portsets') return json(res, 200, { common: COMMON, top1000: TOP1000, chunk: CHUNK });
+
+    // The learning game. Every change comes from something you did.
+    if (req.method === 'GET' && url.pathname === '/api/learn') return json(res, 200, learn.overview());
+    if (req.method === 'GET' && url.pathname === '/api/learn/quest') return json(res, 200, await learn.open(url.searchParams.get('id')));
+    if (req.method === 'GET' && url.pathname === '/api/learn/review') return json(res, 200, { item: learn.nextReview() });
+    if (req.method === 'GET' && url.pathname === '/api/learn/notebook') return json(res, 200, learn.notebook());
 
     if (url.pathname === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -138,18 +155,27 @@ const server = createServer(async (req, res) => {
       if (url.pathname === '/api/name') return json(res, scanner.rename(b.kind, b.key, b.name) ? 200 : 404, { ok: true });
       if (url.pathname === '/api/forget') return json(res, scanner.forget(b.key) ? 200 : 404, { ok: true });
       if (url.pathname === '/api/home') { scanner.setHome(b.home); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/learn/start') return json(res, 200, await learn.start(String(b.id), { restart: !!b.restart }));
+      if (url.pathname === '/api/learn/answer') return json(res, 200, await learn.answer(String(b.id), b.answer));
+      if (url.pathname === '/api/learn/run') return json(res, 200, await learn.run(String(b.id)));
+      if (url.pathname === '/api/learn/review') return json(res, 200, await learn.answerReview(b.answer));
       return json(res, 404, { error: 'Unknown action' });
     }
 
-    if (url.pathname === '/netrun') { res.writeHead(301, { location: '/netrun/' }); return res.end(); }
+    // The old Netrun address, from before it became the only page.
+    if (url.pathname === '/netrun' || url.pathname.startsWith('/netrun/')) { res.writeHead(301, { location: '/' }); return res.end(); }
     const path = normalize(url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname);
     const file = join(PUBLIC, path);
     if (!file.startsWith(PUBLIC)) return json(res, 403, { error: 'Forbidden' });
-    const data = await readFile(file);
+    let data = await readFile(file);
+    if (file === join(PUBLIC, 'index.html')) {
+      data = data.toString().replace('<!--theme-->', `<style id="theme">${themeCss(theme.current)}</style>`);
+    }
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
     res.end(data);
   } catch (err) {
     if (err.code === 'ENOENT') return json(res, 404, { error: 'Not found' });
+    if (typeof err.code === 'number') return json(res, err.code, { error: err.message });
     console.error(err);
     json(res, 500, { error: err.message });
   }

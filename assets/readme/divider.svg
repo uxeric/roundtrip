@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="14" viewBox="0 0 1000 14" preserveAspectRatio="none" role="img" aria-label="">
+<defs>
+<style>.pulse{animation:trip 5s cubic-bezier(.45,0,.55,1) infinite alternate}@keyframes trip{from{transform:translateX(-60px)}to{transform:translateX(1000px)}}@media (prefers-reduced-motion:reduce){.pulse{animation:none;opacity:0}}</style>
+<linearGradient id="line" x1="0" x2="1"><stop offset="0" stop-color="#FFB000" stop-opacity="0"/><stop offset=".15" stop-color="#FFB000" stop-opacity=".7"/><stop offset=".85" stop-color="#FFB000" stop-opacity=".7"/><stop offset="1" stop-color="#FFB000" stop-opacity="0"/></linearGradient>
+<linearGradient id="spark" x1="0" x2="1"><stop offset="0" stop-color="#FFB000" stop-opacity="0"/><stop offset=".5" stop-color="#FFE7B0"/><stop offset="1" stop-color="#FFB000" stop-opacity="0"/></linearGradient>
+<filter id="glow" x="-10%" y="-200%" width="120%" height="500%"><feGaussianBlur stdDeviation="2.2"/></filter>
+</defs>
+<rect x="0" y="5.5" width="1000" height="3" fill="url(#line)" opacity=".45" filter="url(#glow)"/>
+<rect x="0" y="6.5" width="1000" height="1" fill="url(#line)"/>
+<rect x="0" y="3" width="60" height="8" fill="url(#spark)" filter="url(#glow)" class="pulse"/>
+<rect x="0" y="5.5" width="60" height="3" fill="url(#spark)" class="pulse"/>
+</svg>

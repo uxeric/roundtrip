@@ -1,130 +1,92 @@
-import { MapView } from './map.js';
-import { renderPanel } from './panel.js';
+import { Scope, CODES, nodeExposure } from './scope.js';
+import { loadPortsets, drawPortspace, portAt, describeCell } from './portspace.js';
+import { sound, play } from './sound.js';
+import { COL, col, applyTheme } from './theme.js';
+import { describePort } from './ports.js';
 import { TYPE_NAMES } from './glyphs.js';
-import { esc, ago, ms, OS_NAMES } from './util.js';
+import { esc, ago, ms, bytes, until, serviceName, OS_NAMES } from './util.js';
+import { initLearn } from './learn.js';
 
 const $ = (s) => document.querySelector(s);
-const panel = $('#panel');
-const tooltip = $('#tooltip');
-const status = $('#scan-status');
+let learn = null; // set once the page is wired up
+const n = (x) => Number(x ?? 0).toLocaleString('en-US');
 
 const state = {
   snap: null,
   selected: null,
   expanded: false,
+  targets: new Set(),  // nodes a quest step points at
+  targetColor: null,
+  overlays: new Set(), // map layers unlocked by finished quests
+  picking: false,      // a quest step is waiting for you to click a node
   renaming: false,
-  editingHome: false,
-  filters: { lan: true, tailnet: true, relays: true, offline: true },
+  sets: null,
+  seen: null,         // the newest event we've already reacted to
+  rtt: new Map(),     // node id -> recent round trips this session
+  game: localStorage.getItem('netrun-game') !== 'off', // the Learn quests
+  view: ['all', 'local', 'tailnet'].includes(localStorage.getItem('netrun-view')) ? localStorage.getItem('netrun-view') : 'all',
+  traffic: new Map(),  // node id -> { up, down } bytes per second, measured
+  trafficTotal: null,  // the LAN interface as a whole
+  trafficRouter: null, // which subject is the router
 };
 
-let lastPanel = '';
-
-const map = new MapView($('#map'), {
-  onSelect: select,
-  onHover: showTooltip,
-});
-
-function select(id) {
-  if (id === 'virt' || id?.startsWith('ctr:') || id?.startsWith('vpn:')) state.expanded = true;
-  if (id === 'virt' && state.selected === 'virt') { state.expanded = false; id = null; }
-  state.selected = id || null;
-  state.renaming = false;
-  render();
-  panel.scrollTop = 0;
+const MIN_RATE = 64;
+const rate = (b) => `${bytes(b)}/s`;
+function trafficText(r) {
+  if (!r || r.up + r.down < MIN_RATE) return 'Quiet';
+  return `${rate(r.down)} in, ${rate(r.up)} out`;
 }
 
-function render() {
-  const snap = state.snap;
-  if (!snap) return;
-  map.update(snap, state);
-  const typing = state.renaming && document.activeElement?.id === 'rename-input';
-  const html = renderPanel(snap, state);
-  if (!typing && html !== lastPanel) {
-    // Live updates shouldn't steal keyboard focus from the panel.
-    const active = panel.contains(document.activeElement) ? document.activeElement : null;
-    const key = active && (active.dataset.select ?? (active.dataset.action ? `a:${active.dataset.action}` : null));
-    panel.innerHTML = lastPanel = html;
-    if (key != null) {
-      const sel = key.startsWith('a:') ? `[data-action="${key.slice(2)}"]` : `[data-select="${CSS.escape(key)}"]`;
-      panel.querySelector(sel)?.focus({ preventScroll: true });
-    }
+// Turn the server's per-subject rates into per-node rates on the map.
+function applyTraffic(t) {
+  const map = new Map();
+  const add = (id, l) => {
+    const cur = map.get(id) ?? { up: 0, down: 0 };
+    map.set(id, { up: cur.up + l.up, down: cur.down + l.down });
+  };
+  for (const [subject, l] of Object.entries(t.links)) {
+    if (subject.startsWith('dev:')) add(nodeIdForSubject(subject.slice(4)), l);
+    else if (subject.startsWith('ts:')) add(nodeIdForSubject(subject), l);
+    else if (subject.startsWith('ctr:')) { add(subject, l); add('virt', l); }
   }
-  renderStatus();
-  renderBearing();
-  renderCrawl();
+  state.traffic = map;
+  state.trafficTotal = t.total;
+  state.trafficRouter = t.router ? nodeIdForSubject(t.router.slice(4)) : null;
+  scope.setTraffic(map);
+  renderDossier();
 }
 
-const PHASE_SHORT = { common: 'common ports', top1000: 'top 1,000 ports', sweep: 'ports', recheck: 'open ports again' };
+const scope = new Scope($('#scope'), { onSelect: select, onHover: hoverTag, onRotate: syncNorth });
+function syncNorth() { $('#north').hidden = !scope.rot; }
+syncNorth();
 
-function renderCrawl() {
-  const cr = state.snap?.crawler;
-  const el = $('#crawl-status');
-  if (!cr) { el.innerHTML = ''; return; }
-  let text;
-  if (cr.paused) text = 'Port exploring is paused.';
-  else if (cr.current) {
-    const c = cr.current;
-    text = c.identifying
-      ? `Identifying new ports on ${esc(c.label)}`
-      : `Exploring ${esc(c.label)}: ${PHASE_SHORT[c.kind]}${c.range ? ` ${esc(c.range)}` : ''}, ${Math.round(c.progress ?? 0)}%`;
-  } else if (cr.targets && cr.explored === cr.targets) text = 'All ports explored on every device. Rechecking hourly.';
-  else text = `Ports fully explored on ${cr.explored} of ${cr.targets} devices.`;
-  el.innerHTML = `${text}<button type="button" class="linklike" data-action="crawl-toggle">${cr.paused ? 'Resume' : 'Pause'}</button>`;
-}
+// ------------------------------------------------------------ helpers ----
 
-function renderStatus() {
-  const snap = state.snap;
-  if (!snap) return;
-  const busy = snap.lan.running;
-  status.classList.toggle('busy', busy);
-  status.textContent = busy ? 'Scanning your network' : snap.lan.at ? `Scanned ${ago(snap.lan.at)}` : 'Waiting for the first scan';
-  $('#rescan').disabled = busy;
-}
-
-function renderBearing() {
-  const el = $('#bearing');
-  const h = state.snap?.home;
-  if (!h) { el.innerHTML = ''; return; }
-  if (state.editingHome) {
-    const opts = [...state.snap.derp].sort((a, b) => a.name.localeCompare(b.name))
-      .map((r) => `<option value="${r.lat},${r.lon},${esc(r.name)}">${esc(r.name)}</option>`).join('');
-    el.innerHTML = `<form id="home-form">
-      <label for="home-city">Measure bearings from</label>
-      <select id="home-city"><option value="">Pick a city</option>${opts}<option value="custom">My own coordinates</option></select>
-      <span id="home-custom" hidden><input id="home-lat" placeholder="lat" inputmode="decimal" aria-label="Latitude"> <input id="home-lon" placeholder="lon" inputmode="decimal" aria-label="Longitude"></span>
-      <button class="btn" type="submit">Save</button>
-      <button class="linklike" type="button" data-action="home-cancel">Cancel</button>
-    </form>`;
-    return;
+function nodeIdForSubject(subject) {
+  const s = state.snap;
+  if (!subject) return 'self';
+  if (subject.startsWith('ts:')) {
+    const p = s.tailnet?.peers.find((x) => `ts:${x.id}` === subject);
+    return p?.lanKey ? `lan:${p.lanKey}` : subject;
   }
-  const why = h.source === 'timezone' ? ', guessed from your time zone' : h.source === 'derp' ? ', your nearest relay' : '';
-  el.innerHTML = `Directions to relay cities are measured from ${esc(h.label)}${why}. <button type="button" class="linklike" data-action="home-edit">Change</button>`;
+  const d = s.devices.find((x) => x.key === subject);
+  return d?.self ? 'self' : `lan:${subject}`;
 }
 
-function showTooltip(id, evt) {
-  const n = id && map.nodeById(id);
-  if (!n || !evt) { tooltip.hidden = true; return; }
-  let text = '';
-  if (n.kind === 'derp') {
-    const r = n.data.region;
-    text = `<b>${esc(r.name)}</b><br>Tailscale relay, ${r.latency != null ? `${ms(r.latency)} round trip` : 'not measured'}`;
-  } else if (n.kind === 'lan' || n.kind === 'self') {
-    const d = n.data.device;
-    if (!d) return;
-    const open = d.ports?.length ?? 0;
-    text = `<b>${esc(d.label)}</b><br>${esc(TYPE_NAMES[d.type] ?? '')} at ${esc(d.ip)}${n.data.peer ? '<br>Also on your tailnet' : ''}${open ? `<br>${open} open port${open === 1 ? '' : 's'}` : ''}`;
-  } else if (n.kind === 'peer') {
-    const p = n.data.peer;
-    text = `<b>${esc(p.label)}</b><br>${esc(OS_NAMES[p.os] ?? p.os)} on your tailnet, ${esc(p.ips[0] ?? '')}`;
-  } else {
-    text = `<b>${esc(n.label)}</b><br>${esc(n.sub)}`;
-  }
-  tooltip.innerHTML = text;
-  tooltip.hidden = false;
-  const x = Math.min(evt.clientX + 16, innerWidth - tooltip.offsetWidth - 8);
-  const y = Math.min(evt.clientY + 18, innerHeight - tooltip.offsetHeight - 8);
-  tooltip.style.left = `${x}px`;
-  tooltip.style.top = `${y}px`;
+function deviceFor(id) {
+  const s = state.snap;
+  if (id === 'self') return s.devices.find((d) => d.self);
+  if (id?.startsWith('lan:')) return s.devices.find((d) => d.key === id.slice(4));
+  return null;
+}
+const peerFor = (id) => (id?.startsWith('ts:') ? state.snap.tailnet?.peers.find((p) => p.id === id.slice(3)) : null);
+const peerOfDevice = (d) => (d?.peerId ? (d.self ? state.snap.tailnet?.self : state.snap.tailnet?.peers.find((p) => p.id === d.peerId)) : null);
+
+function exposureOf(ports) {
+  const risky = (ports ?? []).filter((p) => describePort(p).warn);
+  if (risky.length) return { level: 'high', text: 'Exposed', why: risky.map((p) => `${describePort(p).what} on ${p.port}`).join(', ') };
+  if (ports?.length) return { level: 'low', text: 'Open ports, none risky', why: null };
+  return { level: 'none', text: 'Nothing open found', why: null };
 }
 
 async function post(path, body = {}) {
@@ -132,106 +94,510 @@ async function post(path, body = {}) {
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
 }
 
-// -------------------------------------------------------------- events ----
+// ------------------------------------------------------------- render ----
 
-panel.addEventListener('click', async (e) => {
-  const sel = e.target.closest('[data-select]');
-  if (sel) return select(sel.dataset.select);
-  const act = e.target.closest('[data-action]');
-  if (!act) return;
-  const a = act.dataset.action;
-  if (a === 'rename') {
-    state.renaming = true;
-    render();
-    const input = $('#rename-input');
-    input?.focus();
-    input?.select();
+function render() {
+  const s = state.snap;
+  if (!s) return;
+  scope.setData(s, { selected: state.selected, expanded: state.expanded, targets: state.targets, targetColor: state.targetColor, view: state.view, overlays: state.game ? state.overlays : new Set() });
+  renderCrawl();
+  renderRoster();
+  renderDossier();
+  learn?.syncPane();
+  $('#lg-mac').hidden = !(state.game && state.overlays.has('macflags'));
+}
+
+function renderCrawl() {
+  const cr = state.snap.crawler;
+  const el = $('#crawl');
+  let text;
+  if (!cr) text = '';
+  else if (cr.paused) text = 'Crawler paused.';
+  else if (cr.current) {
+    const c = cr.current;
+    const what = c.identifying ? 'identifying new ports' : c.kind === 'common' ? 'common ports' : c.kind === 'top1000' ? 'top 1,000 ports' : c.kind === 'recheck' ? 'rechecking open ports' : `ports ${esc(c.range ?? '')}`;
+    text = `Crawler on <b>${esc(c.label)}</b>, ${what}${c.identifying ? '' : `, ${Math.round(c.progress ?? 0)}%`}`;
+  } else text = `Crawler idle. ${cr.explored} of ${cr.targets} nodes fully explored.`;
+  el.innerHTML = `${text}<button type="button" class="chip linkish" data-act="crawl">${cr?.paused ? 'Resume' : 'Pause'}</button>`;
+}
+
+function rosterRow(id, code, name, meta, cls) {
+  return `<button type="button" class="node-row ${cls}" data-sel="${esc(id)}" ${state.selected === id ? 'aria-current="true"' : ''}>
+    <span class="code">${esc(code)}</span><span class="nm">${esc(name)}</span><span class="ms">${esc(meta)}</span></button>`;
+}
+
+function renderRoster() {
+  const s = state.snap;
+  // Machines on both networks stay listed in either view.
+  const local = s.devices.filter((d) => state.view !== 'tailnet' || d.peerId).map((d) => {
+    const id = d.self ? 'self' : `lan:${d.key}`;
+    const ex = exposureOf(d.ports).level === 'high';
+    const meta = d.self ? 'you' : !d.online ? ago(d.lastSeen) : d.rtt != null ? ms(d.rtt) : 'quiet';
+    return rosterRow(id, CODES[d.type] ?? '???', d.label, meta, [ex && 'exposed', !d.online && 'off'].filter(Boolean).join(' '));
+  });
+  const peers = (state.view === 'local' ? [] : s.tailnet?.peers ?? []).filter((p) => !p.lanKey).map((p) => {
+    const relayed = p.online && p.ping?.path === 'derp';
+    const meta = !p.online ? 'offline' : p.ping?.ms != null ? `${ms(p.ping.ms)}${relayed ? ` ${p.ping.via}` : ''}` : 'no reply';
+    const ex = exposureOf(p.ports).level === 'high';
+    return rosterRow(`ts:${p.id}`, CODES[p.type] ?? '???', p.label, meta, [relayed && 'trace', ex && 'exposed', !p.online && 'off'].filter(Boolean).join(' '));
+  });
+  $('#roster').innerHTML = `
+    <div class="roster-group"><h3>${state.view === 'tailnet' ? `On the tailnet and on ${s.host.cidr ?? 'this network'}` : `Local, ${s.host.cidr ?? 'no network'}`}</h3>${local.join('')}</div>
+    ${peers.length ? `<div class="roster-group"><h3>Tailnet only</h3>${peers.join('')}</div>` : ''}`;
+}
+
+// ------------------------------------------------------------ dossier ----
+
+const fact = (k, v, cls = '') => (v == null || v === '' ? '' : `<dt>${esc(k)}</dt><dd class="${cls}">${v}</dd>`);
+
+function callsignBlock(label, target) {
+  if (state.renaming && target) {
+    return `<form class="rename" data-rename='${esc(JSON.stringify(target))}'>
+      <label class="sr-only" for="rename-input" hidden>Name</label>
+      <input id="rename-input" name="name" value="${esc(label)}" maxlength="60" autocomplete="off" aria-label="Name">
+      <button class="chip" type="submit">Save name</button></form>`;
   }
+  return `<div class="callsign-row"><h2 class="callsign" id="callsign" data-text="${esc(label)}">${esc(label)}</h2>
+    ${target ? '<button type="button" class="chip" data-act="rename">Rename</button>' : ''}</div>`;
+}
+
+function portsBlock(info, t) {
+  const cov = info.coverage;
+  const attrs = `data-kind="${t.kind}" data-key="${esc(t.key)}"`;
+  let html = `<h3>Port space <small>${n(cov.checked)} of ${n(cov.total)} checked</small></h3>
+    <div class="portspace-wrap"><canvas class="portspace" id="portspace" aria-label="Map of all 65,535 ports: ${info.ports.length} open, ${n(cov.checked)} checked"></canvas></div>
+    <div class="portspace-key"><span><i class="k-unknown"></i>Not checked</span><span><i class="k-clear"></i>Closed</span><span><i class="k-open"></i>Open</span><span><i class="k-ice"></i>Risky</span><span><i class="k-scan"></i>Being checked</span></div>
+    <p class="portspace-tip" id="portspace-tip">${cov.active ? `Crawler is here now, ${Math.round(cov.active.progress ?? 0)}% through this step.` : 'Point at the grid to read a port.'}</p>`;
+
+  html += `<h3>Open ports <small>${info.ports.length}</small></h3>`;
+  if (info.ports.length || info.closedPorts.length) {
+    html += `<ul class="ports">${info.ports.map((p) => {
+      const d = describePort(p);
+      const host = t.ip?.includes(':') ? `[${t.ip}]` : t.ip;
+      const link = d.web ? `<a href="${d.web}://${esc(host)}:${p.port}/" target="_blank" rel="noopener noreferrer">Open</a>` : '';
+      const detail = [p.product, p.extra].filter(Boolean).join(', ');
+      return `<li class="${d.warn ? 'ice' : ''}"><span class="pn">${p.port}</span><span><span class="pw">${esc(d.what)}</span>${link}
+        ${detail ? `<span class="pd">${esc(detail)}</span>` : ''}${d.warn ? `<span class="px">${esc(d.warn)}</span>` : ''}
+        <span class="pd">${p.justOpened ? 'Opened' : 'Open since'} ${ago(p.firstSeen)}</span></span></li>`;
+    }).join('')}${info.closedPorts.map((p) => `<li class="closed"><span class="pn">${p.port}</span><span><span class="pw">${esc(describePort(p).what)}</span><span class="pd">Closed ${ago(p.closedAt)}</span></span></li>`).join('')}</ul>`;
+  } else {
+    html += `<p class="muted">${cov.checked ? 'None found on the ports checked so far.' : 'Nothing checked yet. The crawler will get here, or scan now.'}</p>`;
+  }
+
+  if (info.portScan) {
+    const pct = info.portScan.progress?.percent ?? 0;
+    html += `<div class="progress-line"><progress max="100" value="${pct}" aria-label="Scan progress"></progress>
+      ${info.portScan.depth === 'full' ? 'Scanning all ports' : 'Scanning common ports'}, ${Math.round(pct)}%
+      <button type="button" class="chip" data-act="ports-cancel" ${attrs}>Stop scan</button></div>`;
+  } else {
+    html += `<div class="actions">
+      <button type="button" class="chip" data-act="ports" data-depth="quick" ${attrs} ${t.online ? '' : 'disabled'}>Scan common ports</button>
+      <button type="button" class="chip" data-act="ports" data-depth="full" ${attrs} ${t.online ? '' : 'disabled'}>Scan all ports</button></div>`;
+  }
+  return html;
+}
+
+function exposureBlock(ports) {
+  const e = exposureOf(ports);
+  return `<div class="exposure ${e.level}"><span class="segs"><i></i><i></i><i></i></span>${esc(e.text)}</div>
+    ${e.why ? `<p class="exposure-why">${esc(e.why)}</p>` : ''}`;
+}
+
+function sparkBlock(id) {
+  const h = state.rtt.get(id);
+  if (!h || h.length < 2) return '';
+  return `<h3>Round trip <small>this session</small></h3><canvas class="spark" id="spark" data-id="${esc(id)}"></canvas>`;
+}
+
+function historyBlock(subjects) {
+  const ev = state.snap.events.filter((e) => subjects.includes(e.subject)).slice(0, 8);
+  if (!ev.length) return '';
+  return `<h3>History</h3><ol class="hist">${ev.map((e) => `<li><span>${esc(e.text)}</span><time>${ago(e.at)}</time></li>`).join('')}</ol>`;
+}
+
+function pathText(p) {
+  if (!p.online) return { text: p.lastSeen ? `Offline, last seen ${ago(p.lastSeen)}` : 'Offline', cls: '' };
+  if (p.ping?.path === 'derp') return { text: `Relayed through ${esc(state.snap.derp.find((r) => r.code === p.ping.via)?.name ?? p.ping.via)}, ${ms(p.ping.ms)}`, cls: 'trace' };
+  if (p.ping?.path === 'direct') return { text: `Direct to ${esc(p.ping.via)}, ${ms(p.ping.ms)}`, cls: 'hotv' };
+  if (p.ping?.failed) return { text: 'Doesn’t answer tailscale ping', cls: '' };
+  return { text: p.curAddr ? `Direct to ${esc(p.curAddr)}` : 'Measuring', cls: '' };
+}
+
+function tailnetFacts(p) {
+  const path = pathText(p);
+  return fact('Tailnet path', path.text, path.cls)
+    + fact('Tailnet name', esc(p.dnsName || p.hostName))
+    + fact('Tailnet IP', esc(p.ips?.[0] ?? ''))
+    + fact('OS', esc(OS_NAMES[p.os] ?? p.os))
+    + fact('Owner', p.user ? esc(p.user) : null)
+    + (p.exitNodeOption ? fact('Exit node', p.exitNode ? 'In use' : 'Available') : '')
+    + (p.self ? '' : fact('Traffic', `${bytes(p.rx)} in, ${bytes(p.tx)} out`))
+    + (p.keyExpiry ? fact('Key expires', until(p.keyExpiry)) : '')
+    + (state.game && state.overlays.has('handshake') && !p.self ? fact('Last handshake', p.lastHandshake ? ago(p.lastHandshake) : 'none yet') : '');
+}
+
+function dossierDevice(d) {
+  const id = d.self ? 'self' : `lan:${d.key}`;
+  const peer = peerOfDevice(d);
+  const why = d.self ? 'This computer. Everything is measured from here.'
+    : d.type === 'unknown' ? 'Unknown device. No identifying clues yet; a port scan may help.'
+    : `${TYPE_NAMES[d.type] ?? 'Device'}. Guessed because it ${d.why.join(' and ')}.`;
+  return `<button type="button" class="back" data-sel="">All nodes</button>
+    ${callsignBlock(d.label, d.self ? null : { kind: 'device', key: d.key })}
+    <p class="typeline"><span class="code">${CODES[d.type] ?? '???'}</span> ${esc(why)}</p>
+    ${exposureBlock(d.ports)}
+    <dl class="facts">
+      ${d.self ? '' : fact('Round trip', d.online ? (d.rtt != null ? ms(d.rtt) : 'No ping reply') : `Gone quiet, last seen ${ago(d.lastSeen)}`, 'hotv')}
+      ${d.self ? fact('Traffic now', state.trafficTotal ? `${trafficText(state.trafficTotal)} on ${esc(state.snap.host.iface ?? 'the network')}` : null)
+        : fact(id === state.trafficRouter ? 'Traffic now, including everything leaving your network' : 'Traffic with you now', trafficText(state.traffic.get(id)))}
+      ${fact('Address', esc(d.ip))}
+      ${fact('MAC', d.mac ? `${esc(d.mac)}${d.randomMac ? ' (private)' : ''}` : null)}
+      ${fact('Made by', d.vendor ? esc(d.vendor) : null)}
+      ${fact('Hostname', d.hostname ? esc(d.hostname) : null)}
+      ${d.self ? '' : fact('First seen', ago(d.firstSeen))}
+      ${peer ? tailnetFacts(peer) : ''}
+    </dl>
+    ${d.services.length ? `<h3>Announces</h3><p class="muted">${d.services.map((x) => esc(serviceName(x.type))).join(', ')}</p>` : ''}
+    ${sparkBlock(id)}
+    ${portsBlock(d, { kind: 'device', key: d.key, ip: d.ip, online: d.online })}
+    ${historyBlock([d.key, peer ? `ts:${peer.id}` : null].filter(Boolean))}`;
+}
+
+function dossierPeer(p) {
+  return `<button type="button" class="back" data-sel="">All nodes</button>
+    ${callsignBlock(p.label, { kind: 'peer', key: p.id })}
+    <p class="typeline"><span class="code">${CODES[p.type] ?? '???'}</span> ${esc(OS_NAMES[p.os] ?? p.os)} machine on your tailnet.</p>
+    ${exposureBlock(p.ports)}
+    <dl class="facts">${fact('Traffic with you now', trafficText(state.traffic.get(`ts:${p.id}`)))}${tailnetFacts(p)}</dl>
+    ${sparkBlock(`ts:${p.id}`)}
+    ${portsBlock(p, { kind: 'peer', key: p.id, ip: p.ips?.[0], online: p.online })}
+    ${historyBlock([`ts:${p.id}`])}`;
+}
+
+function dossierDerp(r) {
+  const relaying = (state.snap.tailnet?.peers ?? []).filter((p) => p.online && p.ping?.path === 'derp' && p.ping.via === r.code);
+  return `<button type="button" class="back" data-sel="">All nodes</button>
+    <h2 class="callsign">${esc(r.name)}</h2>
+    <p class="typeline"><span class="code">${esc(r.code)}</span> Tailscale relay city. Traffic detours through here when two machines can’t connect directly.</p>
+    <dl class="facts">
+      ${fact('Round trip', r.latency != null ? ms(r.latency) : 'Not measured', 'hotv')}
+      ${fact('Your home relay', r.preferred ? 'Yes' : 'No')}
+      ${fact('Relaying now', relaying.length ? relaying.map((p) => esc(p.label)).join(', ') : 'Nothing', relaying.length ? 'trace' : '')}
+    </dl>`;
+}
+
+function dossierVirtual() {
+  const v = state.snap.virtual;
+  const nets = v.docker.filter((x) => x.containers.length);
+  return `<button type="button" class="back" data-sel="">All nodes</button>
+    <h2 class="callsign">Virtual networks</h2>
+    <p class="typeline">Networks that live inside ${esc(state.snap.host.hostname)}. Packets here never leave the machine.</p>
+    <dl class="facts">
+      ${nets.map((x) => x.containers.map((c) => fact(c.name, `${esc(c.ip)}${c.rtt != null ? `, ${ms(c.rtt)}` : ''} on ${esc(x.project ?? x.name)}`)).join('')).join('')}
+      ${v.vpns.filter((x) => x.up && x.ip).map((x) => fact(x.name, `VPN tunnel, ${esc(x.ip)}`)).join('')}
+    </dl>`;
+}
+
+function dossierSummary() {
+  const s = state.snap;
+  const online = s.devices.filter((d) => d.online).length;
+  const peersOn = (s.tailnet?.peers ?? []).filter((p) => p.online).length;
+  const allPorts = [...s.devices.flatMap((d) => d.ports), ...(s.tailnet?.peers ?? []).filter((p) => !p.lanKey).flatMap((p) => p.ports ?? [])];
+  const risky = allPorts.filter((p) => describePort(p).warn).length;
+  const nc = s.netcheck;
+  return `<div class="summary">
+    <h2 class="callsign">${esc(s.host.hostname)}</h2>
+    <p class="typeline">You are here: ${esc(s.host.ip ?? '')} on ${esc(s.host.cidr ?? 'no network')}${s.tailnet ? `, and ${esc(s.tailnet.magicDNS ?? '')} on the tailnet` : ''}.</p>
+    <div class="stats">
+      <div><span class="big">${online}</span><small>local nodes up</small></div>
+      <div><span class="big">${peersOn}</span><small>tailnet nodes up</small></div>
+      <div><span class="big" style="${risky ? 'color:var(--ice)' : ''}">${risky}</span><small>risky ports</small></div>
+    </div>
+    <p style="margin-top:18px">${n(allPorts.length)} open ports mapped so far.</p>
+    ${state.trafficTotal ? `<p>Traffic on ${esc(s.host.iface ?? 'your network')} now: ${trafficText(state.trafficTotal)}.</p>` : ''}
+    ${nc ? `<p class="muted">${nc.mappingVariesByDestIP ? 'Your router uses a hard NAT, so some tailnet links may need a relay.' : 'Your router’s NAT is friendly to direct links.'} Nearest relay: ${esc(s.derp.find((r) => r.preferred)?.name ?? 'unknown')}.</p>` : ''}
+    <p class="muted" style="margin-top:18px">Pick a node on the scope or in the list to open its dossier.</p>
+  </div>`;
+}
+
+let lastDossier = '';
+function renderDossier() {
+  const id = state.selected;
+  let html;
+  if (!id) html = dossierSummary();
+  else if (id === 'self' || id.startsWith('lan:')) { const d = deviceFor(id); html = d ? dossierDevice(d) : null; }
+  else if (id.startsWith('ts:')) { const p = peerFor(id); html = p ? dossierPeer(p) : null; }
+  else if (id.startsWith('derp:')) { const r = state.snap.derp.find((x) => x.code === id.slice(5)); html = r ? dossierDerp(r) : null; }
+  else html = dossierVirtual();
+  html ??= `<button type="button" class="back" data-sel="">All nodes</button><p class="muted">That node has left the map.</p>`;
+  html = (learn?.returnBar() ?? '') + html;
+
+  const typing = state.renaming && document.activeElement?.id === 'rename-input';
+  if (typing || html === lastDossier) { drawDossierCanvases(); return; }
+  const el = $('#dossier');
+  const keep = el.contains(document.activeElement) ? document.activeElement.dataset.act ?? document.activeElement.dataset.sel : null;
+  el.innerHTML = lastDossier = html;
+  if (keep != null) el.querySelector(`[data-act="${CSS.escape(keep)}"], [data-sel="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
+  drawDossierCanvases();
+}
+
+function currentPortInfo() {
+  const id = state.selected;
+  const d = deviceFor(id);
+  if (d) return d;
+  return peerFor(id);
+}
+
+// A theme change repaints the canvases; CSS follows by itself.
+addEventListener('themechange', () => { scope.dirty = true; scope.kick(); drawDossierCanvases(); });
+
+function drawDossierCanvases() {
+  const cv = $('#portspace');
+  const info = currentPortInfo();
+  if (cv && info && state.sets) drawPortspace(cv, info, state.sets);
+  const sp = $('#spark');
+  if (sp) drawSpark(sp, state.rtt.get(sp.dataset.id) ?? []);
+}
+
+function drawSpark(cv, hist) {
+  const r = cv.getBoundingClientRect();
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const vals = hist.map((h) => h.v);
+  const max = Math.max(...vals, 1), min = Math.min(...vals, 0);
+  const x = (i) => (i / Math.max(1, vals.length - 1)) * (r.width - 40);
+  const y = (v) => r.height - 4 - ((v - min) / (max - min || 1)) * (r.height - 10);
+  ctx.strokeStyle = COL.phosphor;
+  ctx.lineWidth = 1.4;
+  ctx.shadowColor = col('phosphor', 0.7);
+  ctx.shadowBlur = 6;
+  ctx.beginPath();
+  vals.forEach((v, i) => (i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))));
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = COL.hot;
+  ctx.font = '11px "Departure Mono", monospace';
+  ctx.fillText(ms(vals.at(-1)), r.width - 36, y(vals.at(-1)) + 4);
+}
+
+// ------------------------------------------------------- live reactions ----
+
+function trackRtt(s) {
+  const push = (id, v) => {
+    if (v == null) return;
+    const h = state.rtt.get(id) ?? [];
+    if (h.length && h.at(-1).at === s.lan.at && h.at(-1).v === v) return;
+    h.push({ v, at: s.lan.at });
+    if (h.length > 60) h.shift();
+    state.rtt.set(id, h);
+  };
+  for (const d of s.devices) if (!d.self) push(`lan:${d.key}`, d.rtt);
+  for (const p of s.tailnet?.peers ?? []) if (!p.lanKey && p.ping?.ms != null) push(`ts:${p.id}`, p.ping.ms);
+}
+
+function react(prev, s) {
+  if (!state.seen) {
+    state.seen = { ev: s.events[0]?.at ?? '' };
+    showFeed(s, false);
+    return;
+  }
+  // New events: discoveries ping, risky ports chill.
+  const newEvents = s.events.filter((e) => e.at > state.seen.ev);
+  for (const e of newEvents.reverse()) {
+    const id = nodeIdForSubject(e.subject);
+    if (e.kind === 'new' || e.kind === 'back' || e.kind === 'online') { scope.ping(id); play('discover'); }
+    if (e.kind === 'port-open') {
+      const portNum = Number(e.text.match(/^Port (\d+)/)?.[1]);
+      const risky = describePort({ port: portNum }).warn;
+      scope.ping(id, risky ? COL.ice : COL.phosphor);
+      play(risky ? 'ice' : 'discover');
+    }
+    if (e.kind === 'left' || e.kind === 'offline' || e.kind === 'port-closed') play('lost');
+  }
+  if (s.events[0]) state.seen.ev = s.events[0].at;
+  if (newEvents.length) showFeed(s, true);
+}
+
+function feedItems(s) {
+  return s.events.filter((e) => e.kind !== 'achievement').map((e) => ({ at: e.at, text: e.text, cls: e.kind === 'port-open' && describePort({ port: Number(e.text.match(/^Port (\d+)/)?.[1]) }).warn ? 'ice' : '' }));
+}
+
+function showFeed(s, animate) {
+  const top = feedItems(s)[0];
+  const el = $('#feed-line');
+  if (!top) { el.textContent = 'Watching your network.'; return; }
+  el.classList.remove('typing');
+  el.innerHTML = `<time>${ago(top.at)}</time><span class="txt">${esc(top.text)}</span>`;
+  if (animate) { void el.offsetWidth; el.classList.add('typing'); }
+  if (!$('#log').hidden) renderLog();
+}
+
+function renderLog() {
+  $('#log-list').innerHTML = feedItems(state.snap).slice(0, 120).map((i) =>
+    `<li class="${i.cls}"><time>${ago(i.at)}</time><span>${esc(i.text)}</span></li>`).join('');
+}
+
+// ------------------------------------------------------------- events ----
+
+function select(id) {
+  // During a "click the node" quest step, a click is the answer.
+  if (learn?.pick(id)) return;
+  if (id === 'virt' || id?.startsWith('ctr:') || id?.startsWith('vpn:')) state.expanded = true;
+  if (id === 'virt' && state.selected === 'virt') { state.expanded = false; id = null; }
+  state.selected = id || null;
+  state.renaming = false;
+  play('select');
+  render();
+  $('#dossier').scrollTop = 0;
+  // Glitch the callsign once when a dossier opens.
+  const cs = $('#callsign');
+  if (cs && id) { cs.classList.add('glitch'); setTimeout(() => cs.classList.remove('glitch'), 800); }
+}
+
+function hoverTag(node, evt) {
+  const tag = $('#hover-tag');
+  if (!node || !evt) { tag.hidden = true; return; }
+  let text = `<b>${esc(node.label)}</b>`;
+  if (node.kind === 'derp') text += `<br>Relay city, ${node.data.region.latency != null ? ms(node.data.region.latency) : 'not measured'}`;
+  else if (node.kind === 'lan' || node.kind === 'self' || node.kind === 'peer') {
+    const ex = nodeExposure(node);
+    text += `<br>${esc(TYPE_NAMES[node.type] ?? 'Device')}${node.rtt != null ? `, ${ms(node.rtt)}` : ''}`;
+    if (ex.open) text += `<br>${ex.open} open port${ex.open === 1 ? '' : 's'}${ex.risky.length ? `, ${ex.risky.length} risky` : ''}`;
+    const tr = state.traffic.get(node.id);
+    if (node.kind !== 'self' && tr && tr.up + tr.down >= MIN_RATE) text += `<br>${trafficText(tr)}`;
+    const peer = node.data?.peer;
+    if (state.game && state.overlays.has('handshake') && peer && !peer.self && peer.online) text += `<br>Handshake ${peer.lastHandshake ? ago(peer.lastHandshake) : 'none yet'}`;
+    if (state.game && state.overlays.has('macflags') && node.data?.device?.randomMac) text += '<br>Made-up MAC address';
+    if (state.picking && node.data?.device?.mac) text += `<br>MAC ${esc(node.data.device.mac)}`;
+  } else if (node.sub) text += `<br>${esc(node.sub)}`;
+  tag.innerHTML = text;
+  tag.hidden = false;
+  const r = $('.scope-wrap').getBoundingClientRect();
+  tag.style.left = `${Math.min(evt.clientX - r.left + 16, r.width - tag.offsetWidth - 8)}px`;
+  tag.style.top = `${Math.min(evt.clientY - r.top + 16, r.height - tag.offsetHeight - 8)}px`;
+}
+
+document.addEventListener('click', async (e) => {
+  const sel = e.target.closest('[data-sel]');
+  if (sel) return select(sel.dataset.sel);
+
+  const act = e.target.closest('[data-act]');
+  if (!act) return;
+  const a = act.dataset.act;
+  if (a === 'crawl') await post('/api/crawler', { paused: !state.snap.crawler?.paused });
+  if (a === 'rename') { state.renaming = true; renderDossier(); $('#rename-input')?.focus(); $('#rename-input')?.select(); }
   if (a === 'ports') {
-    panel.querySelectorAll('[data-action="ports"]').forEach((b) => { b.disabled = true; });
+    document.querySelectorAll('[data-act="ports"]').forEach((b) => { b.disabled = true; });
+    play('select');
     await post('/api/ports', { kind: act.dataset.kind, key: act.dataset.key, depth: act.dataset.depth });
   }
   if (a === 'ports-cancel') await post('/api/ports/cancel', { kind: act.dataset.kind, key: act.dataset.key });
-  if (a === 'forget') { await post('/api/forget', { key: act.dataset.key }); select(null); }
 });
 
-panel.addEventListener('submit', async (e) => {
-  const form = e.target.closest('[data-rename-form]');
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('[data-rename]');
   if (!form) return;
   e.preventDefault();
-  const target = JSON.parse(form.dataset.renameForm);
-  const name = form.elements.name.value;
+  const t = JSON.parse(form.dataset.rename);
   state.renaming = false;
-  await post('/api/name', { ...target, name });
+  await post('/api/name', { ...t, name: form.elements.name.value });
 });
-
-panel.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && state.renaming) { state.renaming = false; render(); }
-});
-
-// Hovering a row lights up the same device on the map.
-panel.addEventListener('pointerover', (e) => {
-  const row = e.target.closest('[data-select]');
-  map.hover(row?.dataset.select || null);
-});
-panel.addEventListener('pointerleave', () => map.hover(null));
-
-$('#legend').addEventListener('change', (e) => {
-  const f = e.target.dataset.filter;
-  if (f) { state.filters[f] = e.target.checked; render(); }
-  if (e.target.id === 'home-city') $('#home-custom').hidden = e.target.value !== 'custom';
-});
-
-$('#legend').addEventListener('click', async (e) => {
-  const a = e.target.closest('[data-action]')?.dataset.action;
-  if (a === 'home-edit') { state.editingHome = true; renderBearing(); $('#home-city')?.focus(); }
-  if (a === 'home-cancel') { state.editingHome = false; renderBearing(); }
-});
-
-$('#legend').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const v = $('#home-city').value;
-  let home = null;
-  if (v === 'custom') {
-    const lat = parseFloat($('#home-lat').value), lon = parseFloat($('#home-lon').value);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-      $('#home-lat').focus();
-      return;
-    }
-    home = { lat, lon, label: `${lat.toFixed(2)}, ${lon.toFixed(2)}` };
-  } else if (v) {
-    const [lat, lon, ...name] = v.split(',');
-    home = { lat: Number(lat), lon: Number(lon), label: name.join(',') };
-  }
-  state.editingHome = false;
-  await post('/api/home', { home });
-});
-
-$('#rescan').addEventListener('click', () => post('/api/rescan'));
-$('#crawl-status').addEventListener('click', (e) => {
-  if (e.target.closest('[data-action="crawl-toggle"]')) post('/api/crawler', { paused: !state.snap?.crawler?.paused });
-});
-$('#zoom-in').addEventListener('click', () => map.zoom(1.4));
-$('#zoom-out').addEventListener('click', () => map.zoom(1 / 1.4));
-$('#zoom-reset').addEventListener('click', () => map.fit());
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !state.renaming && !e.target.closest('input, select')) select(null);
+  if (e.key !== 'Escape') return;
+  if (state.renaming) { state.renaming = false; renderDossier(); return; }
+  if (!$('#log').hidden) { $('#log').hidden = true; $('#feed-open').setAttribute('aria-expanded', 'false'); return; }
+  if (!e.target.closest('input')) select(null);
 });
+
+// Pointing at the port grid reads out that port.
+document.addEventListener('pointermove', (e) => {
+  if (e.target.id !== 'portspace') return;
+  const info = currentPortInfo();
+  const port = portAt(e.target, e);
+  $('#portspace-tip').textContent = info ? describeCell(port, info, state.sets) : '';
+});
+
+// Hovering a roster row lights the node on the scope.
+$('#roster').addEventListener('pointerover', (e) => {
+  const row = e.target.closest('[data-sel]');
+  scope.setHover(row?.dataset.sel || null);
+});
+$('#roster').addEventListener('pointerleave', () => scope.setHover(null));
+
+function syncView() {
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
+}
+document.querySelector('.views').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-view]');
+  if (!b || b.dataset.view === state.view) return;
+  state.view = b.dataset.view;
+  localStorage.setItem('netrun-view', state.view);
+  syncView();
+  play('select');
+  render();
+  // If the open dossier's node isn't in this view, go back to the overview.
+  if (state.selected && !scope.byId.has(state.selected)) select(null);
+});
+syncView();
+
+function syncGame() {
+  document.body.classList.toggle('no-game', !state.game);
+  $('#game').textContent = state.game ? 'Hide game' : 'Show game';
+}
+$('#game').addEventListener('click', () => {
+  state.game = !state.game;
+  localStorage.setItem('netrun-game', state.game ? 'on' : 'off');
+  if (!state.game) { learn.hide(); state.targets = new Set(); }
+  syncGame();
+  play('select');
+  render();
+  if (state.snap) showFeed(state.snap, false);
+});
+syncGame();
+
+$('#sound').addEventListener('click', () => {
+  sound.set(!sound.enabled);
+  syncSound();
+});
+function syncSound() {
+  $('#sound').setAttribute('aria-pressed', String(sound.enabled));
+  $('#sound').textContent = sound.enabled ? 'Sound on' : 'Sound off';
+}
+syncSound();
+
+$('#feed-open').addEventListener('click', () => {
+  const log = $('#log');
+  log.hidden = !log.hidden;
+  $('#feed-open').setAttribute('aria-expanded', String(!log.hidden));
+  if (!log.hidden) renderLog();
+});
+$('#log-close').addEventListener('click', () => { $('#log').hidden = true; $('#feed-open').setAttribute('aria-expanded', 'false'); });
+$('#zoom-in').addEventListener('click', () => { scope.zoom(1.4); scope.kick(); });
+$('#zoom-out').addEventListener('click', () => { scope.zoom(1 / 1.4); scope.kick(); });
+$('#zoom-fit').addEventListener('click', () => { scope.fit(); scope.kick(); });
+$('#north').addEventListener('click', () => scope.setRotation(0));
 
 // --------------------------------------------------------------- live ----
 
+learn = initLearn({ scope, state, render, select });
+
+loadPortsets().then((sets) => { state.sets = sets; drawDossierCanvases(); });
+
 function connect() {
   const es = new EventSource('/api/stream');
+  es.addEventListener('traffic', (e) => { if (state.snap) applyTraffic(JSON.parse(e.data)); });
+  es.addEventListener('theme', (e) => applyTheme(JSON.parse(e.data)));
   es.addEventListener('snapshot', (e) => {
+    const prev = state.snap;
     state.snap = JSON.parse(e.data);
+    trackRtt(state.snap);
     render();
+    react(prev, state.snap);
   });
-  es.onerror = () => {
-    status.classList.remove('busy');
-    status.textContent = 'Lost the connection to the Roundtrip server. Retrying…';
-  };
+  es.onerror = () => { $('#crawl').textContent = 'Lost the link to the Roundtrip server. Retrying…'; };
 }
-
 connect();
-setInterval(renderStatus, 15_000);
+setInterval(() => { if (state.snap) showFeed(state.snap, false); }, 30_000);
