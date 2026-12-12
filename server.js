@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Roundtrip: a map of your local network and tailnet, placed by round-trip time.
-// Run with `node server.js`, then open http://localhost:4280
+// Run with `node server.js`, then open http://localhost:29417
 
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -8,10 +8,13 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './lib/store.js';
 import { Scanner } from './lib/scanner.js';
+import { Traffic } from './lib/traffic.js';
+import { COMMON, TOP1000, CHUNK } from './lib/portsets.js';
+import { describePort } from './public/ports.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(ROOT, 'public');
-const PORT = Number(process.env.PORT ?? 4280);
+const PORT = Number(process.env.PORT ?? 29417);
 const HOST = process.env.HOST ?? '127.0.0.1';
 
 const store = new Store(join(ROOT, 'data'));
@@ -23,6 +26,7 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
+  '.png': 'image/png',
   '.json': 'application/json',
 };
 
@@ -31,6 +35,61 @@ scanner.on('change', (snap) => {
   const msg = `event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`;
   for (const res of clients) res.write(msg);
 });
+
+// Live traffic, sampled every 2 s while anyone is watching.
+const traffic = new Traffic(scanner);
+let sampling = false;
+setInterval(async () => {
+  if (!clients.size || sampling) { if (!clients.size) traffic.prev = null; return; }
+  sampling = true;
+  try {
+    const t = await traffic.sample();
+    if (t) for (const res of clients) res.write(`event: traffic\ndata: ${JSON.stringify(t)}\n\n`);
+  } catch (err) {
+    console.error('traffic sample failed:', err.message);
+  } finally {
+    sampling = false;
+  }
+}, 2000);
+
+// A small digest for the Omarchy bar widget, so it never pulls the whole map.
+function summary() {
+  const s = scanner.snapshot();
+  const peers = (s.tailnet?.peers ?? []).filter((p) => !p.self);
+  const exposed = [];
+  const add = (who, ports, seen) => {
+    for (const p of ports ?? []) {
+      const d = describePort(p);
+      const key = `${who}:${p.port}`;
+      if (!d.warn || seen.has(key)) continue;
+      seen.add(key);
+      exposed.push({ who, port: p.port, what: d.what, warn: d.warn, since: p.firstSeen ?? null });
+    }
+  };
+  const seen = new Set();
+  for (const d of s.devices) add(d.label, d.ports, seen);
+  for (const p of peers) add(p.label, p.ports, seen);
+  const devices = s.devices.filter((d) => !d.self);
+  const latest = s.events.find((e) => e.kind !== 'achievement') ?? null;
+  return {
+    at: s.generatedAt,
+    cidr: s.host?.cidr ?? null,
+    devices: { up: devices.filter((d) => d.online).length, total: devices.length },
+    peers: { up: peers.filter((p) => p.online).length, total: peers.length },
+    arrivals: devices
+      .map((d) => ({ who: d.label, at: d.firstSeen }))
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+      .slice(0, 10),
+    exposed,
+    scanning: !!s.lan?.running,
+    crawler: s.crawler?.current
+      ? { paused: !!s.crawler.paused, who: s.crawler.current.label, progress: s.crawler.current.progress ?? null }
+      : { paused: !!s.crawler?.paused, who: null, progress: null },
+    latest: latest ? { text: latest.text, at: latest.at } : null,
+    rank: s.progress?.rank ?? null,
+    level: s.progress?.level ?? null,
+  };
+}
 
 function json(res, code, body) {
   res.writeHead(code, { 'content-type': 'application/json' });
@@ -50,6 +109,9 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/api/snapshot') return json(res, 200, scanner.snapshot());
+    if (url.pathname === '/api/summary') return json(res, 200, summary());
+    // The order the crawler explores ports in, so a client can draw coverage.
+    if (url.pathname === '/api/portsets') return json(res, 200, { common: COMMON, top1000: TOP1000, chunk: CHUNK });
 
     if (url.pathname === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -79,7 +141,8 @@ const server = createServer(async (req, res) => {
       return json(res, 404, { error: 'Unknown action' });
     }
 
-    const path = normalize(url.pathname === '/' ? '/index.html' : url.pathname);
+    if (url.pathname === '/netrun') { res.writeHead(301, { location: '/netrun/' }); return res.end(); }
+    const path = normalize(url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname);
     const file = join(PUBLIC, path);
     if (!file.startsWith(PUBLIC)) return json(res, 403, { error: 'Forbidden' });
     const data = await readFile(file);

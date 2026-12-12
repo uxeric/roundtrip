@@ -162,6 +162,7 @@ button, input, select { font: inherit; color: inherit; }
   cursor: pointer;
 }
 .btn:hover { border-color: var(--ink-2); }
+a.btn { color: inherit; text-decoration: none; display: inline-block; }
 .btn:disabled { opacity: 0.55; cursor: progress; }
 .btn.icon { width: 30px; padding: 3px 0 1px; font-size: var(--t-md); line-height: 1; }
 

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "eric.roundtrip",
+  "name": "Roundtrip",
+  "version": "1.0.0",
+  "author": "eric",
+  "description": "Your network map in the bar: devices, tailnet peers, exposed services, and the Netrun view one click away.",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Roundtrip",
+    "description": "Network map status, new devices and exposed services",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

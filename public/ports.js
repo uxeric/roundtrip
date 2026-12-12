@@ -38,7 +38,7 @@ const BY_PORT = {
   3306: { what: 'Database (MySQL / MariaDB)', warn: 'A database reachable from the network. Make sure it needs a password.' },
   3389: { what: 'Windows Remote Desktop' },
   3689: { what: 'iTunes / Music sharing (DAAP)' },
-  4280: { what: 'Roundtrip (this app)', web: 'http' },
+  29417: { what: 'Roundtrip (this app)', web: 'http' },
   5000: { what: 'Web app (Synology, AirPlay, dev servers)', web: 'http' },
   5001: { what: 'Secure web app (Synology)', web: 'https' },
   5353: { what: 'Local name discovery (mDNS)' },

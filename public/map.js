@@ -218,7 +218,7 @@ function separate(nodes) {
 
 // ------------------------------------------------------ label placement ----
 
-function naturalSide(n) {
+export function naturalSide(n) {
   if (n.labelPos) return n.labelPos;
   const dx = n.x - C, dy = n.y - C;
   if (Math.abs(dx) < 34) return dy < 0 ? 'above' : 'below';
@@ -250,7 +250,7 @@ const PRIORITY = { self: 0, lan: 1, peer: 2, cluster: 3, container: 4, vpn: 4, d
 
 // Greedy: important labels claim space first; each tries its natural side,
 // then the others. Minor relay codes that can't fit are dropped.
-function placeLabels(nodes) {
+export function placeLabels(nodes) {
   const taken = nodes.map((n) => ({ x: n.x - n.r - 2, y: n.y - n.r - 2, w: 2 * n.r + 4, h: 2 * n.r + 4, id: n.id }));
   const order = [...nodes].sort((a, b) =>
     (PRIORITY[a.kind] - PRIORITY[b.kind]) || (Number(a.classes?.includes('minor') ?? 0) - Number(b.classes?.includes('minor') ?? 0)));
