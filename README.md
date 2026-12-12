@@ -230,10 +230,6 @@ tools/readme-art.mjs  Draws them
 > **Why do my LAN devices point in random directions?**<br>
 > Only things on the internet have a real bearing. Your printer is a few metres away in a direction Roundtrip can't know, so drag empty space and turn the map until it feels right.
 
-> [!NOTE]
-> **Where did the XP go?**<br>
-> It was handed out for things the scanner did on its own. Now the only progress is what you work out yourself.
-
 <div align="center">
 <br>
 
